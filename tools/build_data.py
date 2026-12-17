@@ -5,7 +5,8 @@ Three sources are combined:
 * QuestieDB (GPL-3.0, https://github.com/Questie/QuestieDB): quest structure (zones, levels,
   prerequisites, chains), quest givers and recipe sources. Only identifiers and numbers are kept,
   plus the quest titles of its translations and English names, used when the client cannot
-  provide a text.
+  provide a text. Questie (GPL-3.0, https://github.com/Questie/Questie), the addon it feeds,
+  names the quests Forever does not have.
 * The game client tables of the targeted WoW Forever build, as published by wago.tools:
   recipes, instances, encounters, collectible identifiers, the loading screens of the
   instances and of the other tabs, and the localized strings the client API does not expose.
@@ -15,7 +16,7 @@ Three sources are combined:
   each profession page through a browser of the user's.
 
 Usage:
-    python -I tools/build_data.py [--build 1.60.1.70888] [--cache DIR] [--questiedb DIR]
+    python -I tools/build_data.py [--build 1.60.1.71427] [--cache DIR] [--questiedb DIR]
                                   [--wowhead-limit N] [--wowhead-browser http://localhost:9222]
                                   [--offline]
 
@@ -45,9 +46,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "ChroniquesAzeroth" / "Data"
-DEFAULT_BUILD = "1.60.1.70888"
+DEFAULT_BUILD = "1.60.1.71427"
 LOCALES = ("enUS", "frFR")
 QUESTIEDB_REPO = "https://github.com/Questie/QuestieDB.git"
+QUESTIE_HIDDEN_QUESTS_URL = ("https://raw.githubusercontent.com/Questie/Questie/master/"
+                             "Database/Corrections/QuestieQuestBlacklist.lua")
 WAGO_URL = "https://wago.tools/db2/{table}/csv?build={build}{locale}"
 WAGO_FILE_URL = "https://wago.tools/api/casc/{file}?version={build}"
 WAGO_FILE_SEARCH_URL = "https://wago.tools/api/files?search={path}&version={build}"
@@ -461,6 +464,23 @@ def load_questie(questiedb: Path, cache: Path) -> dict:
         return json.load(handle)
 
 
+def load_hidden_quests(cache: Path) -> set[int]:
+    """Quests Questie hides because Forever does not have them: those of the Season of Discovery,
+    and those Forever removed or replaced. Its other hidden quests are left alone: they are
+    duplicates, events or quests it only keeps off its map, which the game may well have."""
+    target = cache / "questie.hidden.lua"
+    if not target.exists():
+        download(QUESTIE_HIDDEN_QUESTS_URL, target)
+    hidden = set()
+    for line in target.read_text(encoding="utf-8").splitlines():
+        entry = re.match(r"\s*\[(\d+)\]\s*=\s*([^,]+),", line)
+        if entry and re.search(r"^not Questie\.IsSoD$|\bor Questie\.IsForever$", entry[2].strip()):
+            hidden.add(int(entry[1]))
+    if not hidden:
+        raise ValueError(f"{target.name} names no quest absent from Forever: its format changed")
+    return hidden
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -693,7 +713,7 @@ def giver_of(entries) -> list | None:
     return None
 
 
-def build_quests(world: World, questie: dict, valid_ids: set[int]) -> tuple[dict, dict, dict, dict]:
+def build_quests(world: World, questie: dict, valid_ids: set[int], hidden: set[int]) -> tuple[dict, dict, dict, dict]:
     """Returns (quests, zones, instance quests, referenced entities)."""
     npcs, objects = questie["npcs"], questie["objects"]
     quests: dict[int, list] = {}
@@ -704,6 +724,9 @@ def build_quests(world: World, questie: dict, valid_ids: set[int]) -> tuple[dict
         quest_id = to_int(key)
         if quest_id not in valid_ids and not quest_flags(q) & REPEATING_FLAGS:
             skipped["absent from the client"] += 1
+            continue
+        if quest_id in hidden:
+            skipped["not on Forever"] += 1
             continue
         if is_junk(q.get("name")):
             skipped["placeholder name"] += 1
@@ -745,10 +768,10 @@ def build_quests(world: World, questie: dict, valid_ids: set[int]) -> tuple[dict
             q.get("name"),
         ]
 
-    # Drop references to quests absent from the client: they can never be completed. Quests
-    # that exist in the client but are not displayed (placeholder names) stay as
-    # prerequisites, since the server may still flag them completed.
-    known = valid_ids | set(quests)
+    # Drop references to quests absent from the client or from Forever: they can never be
+    # completed. Quests that exist in the client but are not displayed (placeholder names) stay
+    # as prerequisites, since the server may still flag them completed.
+    known = (valid_ids - hidden) | set(quests)
     for row in quests.values():
         for index in (6, 7, 8):
             if row[index]:
@@ -1360,7 +1383,7 @@ def main() -> int:
     world = World(cache, questie, shipped)
     valid_ids = {to_int(r["ID"]) for r in read_table(cache, "QuestV2")}
 
-    quests, zones, sorts, extra = build_quests(world, questie, valid_ids)
+    quests, zones, sorts, extra = build_quests(world, questie, valid_ids, load_hidden_quests(cache))
     referenced = extra["referenced"]
     served = WowheadItems(cache)
     professions = build_professions(cache, questie, referenced, served, args.wowhead_browser)
