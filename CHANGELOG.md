@@ -3,6 +3,15 @@
 The versions of Chronicles of Azeroth, newest first. The section of a version is used as
 the notes of its GitHub release.
 
+## 1.0.1
+
+- Quest data updated to QuestieDB 1.1.15 and the client build 1.60.1.71427: 5,946 quests, 174
+  of them new, and many quests moved to the zone or dungeon they belong to.
+- The quests Forever does not have are gone: those of the Season of Discovery, such as the
+  Duskwood Missions of Field Captain Palandar, and those Forever removed or replaced.
+- Grant's Shield and Silvia's Sword, two quests of the Valor family in Duskwood, are shown to
+  every Alliance character.
+
 ## 1.0 — Completionist
 
 ### Quests
