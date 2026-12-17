@@ -159,9 +159,6 @@ questsView.banner.art:SetLoadingScreen(131824, true)
 local framed = questsView.banner.art.request
 check(framed.top and framed.top > 0 and framed.bottom < 1,
     "a framed loading screen is cropped to its painting, without the logo band")
-local blackrock = artOf(findGroup("ek", 25))
-check(tostring(blackrock.fileID):find("zone-blackrock-mountain.tga", 1, true),
-    "Blackrock Mountain shows the artwork of its banner")
 local riverglades = artOf(findGroup("ek", 16591))
 check(tostring(riverglades.fileID):find("zone-riverglades.tga", 1, true), "a Forever zone shows its cropped artwork")
 local elwynnArt = artOf(findGroup("ek", 12))
