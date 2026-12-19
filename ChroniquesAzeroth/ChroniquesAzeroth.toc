@@ -4,7 +4,7 @@
 ## Notes: Standalone collection tracking for quests and professions.
 ## Notes-frFR: Suivi autonome de collection des quêtes et métiers.
 ## Author: Peron
-## Version: 1.0
+## Version: 1.0.1
 ## X-License: GPL-3.0-or-later
 ## SavedVariables: ChroniquesAzerothDB
 ## SavedVariablesPerCharacter: ChroniquesAzerothCharacterDB
@@ -24,6 +24,7 @@ Locales\frFR.lua
 Data\Constants.lua
 Data\Quests.lua
 Data\Zones.lua
+Data\Events.lua
 Data\Entities.lua
 Data\Professions.lua
 Data\Instances.lua
@@ -37,6 +38,7 @@ Core\Player.lua
 Core\Names.lua
 Core\Diagnostics.lua
 
+Modules\Events.lua
 Modules\Quests.lua
 Modules\Professions.lua
 Modules\Instances.lua

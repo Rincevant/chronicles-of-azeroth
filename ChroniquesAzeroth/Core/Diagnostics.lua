@@ -8,6 +8,7 @@ ns.Diagnostics = Diagnostics
 
 -- Dotted paths of the APIs the addon can use; "|" separates alternatives.
 local PROBES = {
+    { "Realm time", "C_DateAndTime.GetCurrentCalendarTime" },
     { "Completed quests", "C_QuestLog.GetAllCompletedQuestIDs|GetQuestsCompleted" },
     { "Quest titles", "C_QuestLog.GetTitleForQuestID|C_QuestLog.GetQuestInfo" },
     { "Quest data requests", "C_QuestLog.RequestLoadQuestByID" },

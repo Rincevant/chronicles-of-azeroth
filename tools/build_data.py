@@ -5,23 +5,25 @@ Three sources are combined:
 * QuestieDB (GPL-3.0, https://github.com/Questie/QuestieDB): quest structure (zones, levels,
   prerequisites, chains), quest givers and recipe sources. Only identifiers and numbers are kept,
   plus the quest titles of its translations and English names, used when the client cannot
-  provide a text.
+  provide a text. Questie (GPL-3.0, https://github.com/Questie/Questie), the addon it feeds,
+  tells which quests Forever does not have, or not yet, and which belong to a world event.
 * The game client tables of the targeted WoW Forever build, as published by wago.tools:
   recipes, instances, encounters, collectible identifiers, the loading screens of the
   instances and of the other tabs, and the localized strings the client API does not expose.
 * Wowhead (https://www.wowhead.com/forever): the localized quest titles the QuestieDB
   translations lack, read from the JSON of its quest tooltips, and the rank each recipe is
   learned at when no client table gives it (trainers' recipes), read from the recipe list of
-  each profession page through a browser of the user's.
+  each profession page through a browser of the user's, as is where an item that starts a
+  quest comes from, when QuestieDB does not say, from the item's page.
 
 Usage:
-    python -I tools/build_data.py [--build 1.60.1.70888] [--cache DIR] [--questiedb DIR]
+    python -I tools/build_data.py [--build 1.60.1.71427] [--cache DIR] [--questiedb DIR] [--questie DIR]
                                   [--wowhead-limit N] [--wowhead-browser http://localhost:9222]
                                   [--offline]
 
 Downloads are cached in .cache/, which git ignores; delete it to refresh them. --offline builds
-from the cache alone: nothing is downloaded, QuestieDB is read from the dump a previous run left
-in the cache, and what the cache lacks is reported and left out.
+from the cache alone: nothing is downloaded, QuestieDB and Questie are read from the dumps a
+previous run left in the cache, and what the cache lacks is reported and left out.
 """
 
 from __future__ import annotations
@@ -45,9 +47,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "ChroniquesAzeroth" / "Data"
-DEFAULT_BUILD = "1.60.1.70888"
+DEFAULT_BUILD = "1.60.1.71427"
 LOCALES = ("enUS", "frFR")
 QUESTIEDB_REPO = "https://github.com/Questie/QuestieDB.git"
+QUESTIE_REPO = "https://github.com/Questie/Questie.git"
 WAGO_URL = "https://wago.tools/db2/{table}/csv?build={build}{locale}"
 WAGO_FILE_URL = "https://wago.tools/api/casc/{file}?version={build}"
 WAGO_FILE_SEARCH_URL = "https://wago.tools/api/files?search={path}&version={build}"
@@ -428,6 +431,62 @@ class WowheadItems:
         return name.replace("\u2019", "'") if name else None
 
 
+class WowheadItemSources:
+    """Where an item that starts a quest comes from, when QuestieDB does not say: the lists of
+    its Wowhead page (dropped by, sold by, contained in an object or another item, reward of a
+    quest). Those pages answer browsers only: a browser of the user's, started with a remote
+    debugging port, reads them at `browser_url`, one page at a time with a pause between two.
+    Answers, empty ones included, are cached in wowhead.sources.json; without a browser, only
+    the cache is used. The reading stops at the first page without its lists."""
+
+    PAGE_URL = "https://www.wowhead.com/forever/item={item}"
+    # Lists of the page, by the key of the source in the generated data.
+    LISTS = {"npcDrops": "dropped-by", "vendors": "sold-by", "objectDrops": "contained-in-object",
+             "itemDrops": "contained-in-item", "questRewards": "reward-from-q"}
+
+    def __init__(self, cache: Path, browser_url: str | None = None):
+        self.browser_url = browser_url
+        self.path = cache / "wowhead.sources.json"
+        self.known = json.loads(self.path.read_text(encoding="utf-8")) if self.path.exists() else {}
+
+    def fetch(self, item_ids) -> None:
+        missing = sorted(i for i in set(item_ids) if str(i) not in self.known)
+        if not missing:
+            return
+        if OFFLINE or not self.browser_url:
+            log(f"Wowhead item sources: {len(missing)} items not read (offline or no --wowhead-browser)")
+            return
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            log("WARNING: Playwright is not installed: item sources not read on Wowhead")
+            return
+        log(f"reading the sources of {len(missing)} items on Wowhead")
+        with sync_playwright() as playwright:
+            context = playwright.chromium.connect_over_cdp(self.browser_url).contexts[0]
+            page = context.new_page()
+            try:
+                for index, item in enumerate(missing):
+                    if index:
+                        time.sleep(random.uniform(WowheadTitles.MIN_DELAY_SECONDS, WowheadTitles.MAX_DELAY_SECONDS))
+                    try:
+                        page.goto(self.PAGE_URL.format(item=item), wait_until="domcontentloaded", timeout=45000)
+                        page.wait_for_function("() => window.g_listviews", timeout=30000)
+                        lists = page.evaluate("""() => Object.fromEntries(Object.entries(window.g_listviews)
+                            .map(([key, list]) => [key, (list.data || []).map(entry => entry.id)]))""")
+                    except Exception as error:  # a page without its lists: Wowhead turns the reader away
+                        log(f"WARNING: Wowhead item {item} gave no page ({error.__class__.__name__}); stopped")
+                        break
+                    self.known[str(item)] = {key: lists[name] for key, name in self.LISTS.items() if lists.get(name)}
+                    self.path.write_text(json.dumps(self.known, indent=0, sort_keys=True), encoding="utf-8")
+            finally:
+                page.close()
+        log(f"Wowhead item sources: {sum(1 for i in missing if self.known.get(str(i)))} of {len(missing)} found")
+
+    def get(self, item_id: int) -> dict:
+        return self.known.get(str(item_id)) or {}
+
+
 def read_table(cache: Path, table: str, locale: str | None = None) -> list[dict[str, str]]:
     path = cache / (f"{table}.{locale}.csv" if locale else f"{table}.csv")
     with open(path, encoding="utf-8", newline="") as handle:
@@ -459,6 +518,86 @@ def load_questie(questiedb: Path, cache: Path) -> dict:
     subprocess.run([str(lua), str(ROOT / "tools" / "questie_dump.lua"), str(questiedb), str(dump), *translated], check=True)
     with open(dump, encoding="utf-8") as handle:
         return json.load(handle)
+
+
+class QuestieHidden:
+    """What Questie hides on Forever, read by running its correction files as it runs them
+    there (tools/questie_hidden.lua): the quests Forever does not have, or not in its current
+    phase, and the world events whose quests it shows only while the event is on."""
+
+    def __init__(self, questie: Path, cache: Path, lua: Path):
+        dump = cache / "questie.hidden.txt"
+        if OFFLINE:
+            if not dump.exists():
+                raise OfflineError("questie.hidden.txt is not in the cache: run once online first")
+            log("reading Questie's hidden quests from the cache")
+        else:
+            if not questie.exists():
+                log(f"cloning the corrections of Questie into {questie}")
+                subprocess.run(["git", "clone", "--depth", "1", "--filter=blob:none", "--sparse", QUESTIE_REPO,
+                                str(questie)], check=True)
+                subprocess.run(["git", "-C", str(questie), "sparse-checkout", "set", "Database/Corrections"],
+                               check=True)
+            subprocess.run([str(lua), str(ROOT / "tools" / "questie_hidden.lua"), str(questie), str(dump)], check=True)
+        self.hidden: set[int] = set()
+        self.events: dict[str, list[str] | None] = {}  # name -> [start D/M, H:M, end D/M, H:M] or None
+        self.lunar: dict[str, list[str]] = {}  # two-digit year -> dates of the Lunar Festival
+        self.event_quests: dict[int, tuple[str, list[str]]] = {}  # quest -> (event, its own dates)
+        for line in dump.read_text(encoding="utf-8").splitlines():
+            kind, *fields = line.split("\t")
+            if kind == "hidden":
+                self.hidden.add(int(fields[0]))
+            elif kind == "event":
+                self.events[fields[0]] = fields[1:] or None
+            elif kind == "lunar":
+                self.lunar[fields[0]] = fields[1:]
+            elif kind == "quest":
+                self.event_quests[int(fields[0])] = (fields[1], [f for f in fields[2:] if f])
+        if not self.hidden:
+            raise ValueError(f"{dump.name} names no hidden quest: the files of Questie changed")
+        if self.lunar:
+            self.events["Lunar Festival"] = None
+        log(f"Questie hides {len(self.hidden)} quests on Forever; world events: {', '.join(sorted(self.events))}")
+
+    def shown_during_event(self, quest_id: int) -> bool:
+        """True for a quest Questie hides outside its world event and shows during it."""
+        event = self.event_quests.get(quest_id)
+        return event is not None and event[0] in self.events
+
+    def left_out(self) -> set[int]:
+        """The quests Forever never offers: hidden, and not brought back by an event."""
+        return {q for q in self.hidden if not self.shown_during_event(q)}
+
+
+def event_dates(fields: list[str]) -> list[int]:
+    """[start day, month, hour, minute, end day, month, hour, minute] from Questie's
+    "D/M", "H:M", "D/M", "H:M"."""
+    values = []
+    for date, clock in ((fields[0], fields[1]), (fields[2], fields[3])):
+        values += [int(x) for x in date.split("/")] + [int(x) for x in clock.split(":")]
+    return values
+
+
+def build_events(hidden: QuestieHidden, quests: dict) -> dict:
+    """The world events of Forever and the quests shown only while their event is on: the dates
+    of every year, the Lunar Festival's of each year, and the events that come back every month
+    (the Darkmoon Faire), whose dates the addon works out."""
+    dates, monthly = {}, {}
+    for name, fields in hidden.events.items():
+        if fields:
+            dates[name] = event_dates(fields)
+        elif name != "Lunar Festival":
+            monthly[name] = True
+    lunar = {int(year): event_dates(fields) for year, fields in hidden.lunar.items()}
+    event_quests = {}
+    for quest_id in sorted(quests):
+        if quest_id in hidden.hidden and hidden.shown_during_event(quest_id):
+            name, own = hidden.event_quests[quest_id]
+            # A quest of an event may have its own days within the event, every hour of them.
+            event_quests[quest_id] = name if not own else [name, *event_dates(
+                [own[0], own[2] if len(own) > 2 else "0:00", own[1], own[3] if len(own) > 3 else "23:59"])]
+    log(f"world events: {len(event_quests)} quests shown only during their event")
+    return {"dates": dates, "lunar": lunar, "monthly": monthly, "quests": event_quests}
 
 
 # ---------------------------------------------------------------------------
@@ -553,10 +692,19 @@ class World:
         self.sub_to_parent = {to_int(k): to_int(v) for k, v in questie["subZoneToParent"].items()}
         self.area_to_ui_map = {to_int(k): to_int(v) for k, v in questie["areaToUiMap"].items()}
         # Instance maps own an area; QuestieDB lists alternative areas used by dungeon quests.
+        # A map that names no area (Zul'Farrak, Razorfen Kraul on Forever) owns the top-level
+        # area of its own that bears its name.
         self.area_to_instance = {}
+        self.instance_area = {}
+        named = {(to_int(r["ContinentID"]), r["AreaName_lang"]): area for area, r in self.areas.items()
+                 if not to_int(r["ParentAreaID"])}
         for map_id, row in self.maps.items():
-            if to_int(row["InstanceType"]) in (INSTANCE_DUNGEON, INSTANCE_RAID) and to_int(row["AreaTableID"]):
-                self.area_to_instance[to_int(row["AreaTableID"])] = map_id
+            if to_int(row["InstanceType"]) not in (INSTANCE_DUNGEON, INSTANCE_RAID):
+                continue
+            area = to_int(row["AreaTableID"]) or named.get((map_id, row["MapName_lang"]))
+            if area:
+                self.area_to_instance[area] = map_id
+                self.instance_area[map_id] = area
         for area, alternatives in questie.get("dungeonAreas", {}).items():
             instance = self.area_to_instance.get(to_int(area))
             if instance:
@@ -675,10 +823,14 @@ def quest_flags(q: dict) -> int:
 
 
 def first_of(entries, index: int) -> int | None:
-    """startedBy/finishedBy hold {npcs, objects, items}; returns the first id of one kind."""
-    if not isinstance(entries, list) or len(entries) <= index:
+    """startedBy/finishedBy hold {npcs, objects, items}; returns the first id of one kind. The
+    dump writes the list as an object keyed by position ("3") when its first kinds are empty."""
+    if isinstance(entries, dict):
+        group = entries.get(str(index + 1))
+    elif isinstance(entries, list) and len(entries) > index:
+        group = entries[index]
+    else:
         return None
-    group = entries[index]
     if isinstance(group, list) and group:
         return to_int(group[0])
     return None
@@ -693,7 +845,7 @@ def giver_of(entries) -> list | None:
     return None
 
 
-def build_quests(world: World, questie: dict, valid_ids: set[int]) -> tuple[dict, dict, dict, dict]:
+def build_quests(world: World, questie: dict, valid_ids: set[int], hidden: set[int]) -> tuple[dict, dict, dict, dict]:
     """Returns (quests, zones, instance quests, referenced entities)."""
     npcs, objects = questie["npcs"], questie["objects"]
     quests: dict[int, list] = {}
@@ -704,6 +856,9 @@ def build_quests(world: World, questie: dict, valid_ids: set[int]) -> tuple[dict
         quest_id = to_int(key)
         if quest_id not in valid_ids and not quest_flags(q) & REPEATING_FLAGS:
             skipped["absent from the client"] += 1
+            continue
+        if quest_id in hidden:
+            skipped["hidden by Questie on Forever"] += 1
             continue
         if is_junk(q.get("name")):
             skipped["placeholder name"] += 1
@@ -745,10 +900,10 @@ def build_quests(world: World, questie: dict, valid_ids: set[int]) -> tuple[dict
             q.get("name"),
         ]
 
-    # Drop references to quests absent from the client: they can never be completed. Quests
-    # that exist in the client but are not displayed (placeholder names) stay as
-    # prerequisites, since the server may still flag them completed.
-    known = valid_ids | set(quests)
+    # Drop references to quests absent from the client or from Forever: they can never be
+    # completed. Quests that exist in the client but are not displayed (placeholder names) stay
+    # as prerequisites, since the server may still flag them completed.
+    known = (valid_ids - hidden) | set(quests)
     for row in quests.values():
         for index in (6, 7, 8):
             if row[index]:
@@ -1179,7 +1334,7 @@ def build_instances(cache: Path, world: World, instance_quests: dict[int, list[i
         levels = [quests[q][2] for q in quest_ids if q in quests and quests[q][2] > 0]
         instances[map_id] = {
             "kind": kind,
-            "area": to_int(row["AreaTableID"]),
+            "area": world.instance_area.get(map_id, 0),
             "players": to_int(row.get("MaxPlayers")),
             **instance_art(world, map_id),
             "bosses": [e["id"] for e in bosses],
@@ -1307,9 +1462,12 @@ def build_strings(cache: Path, locale: str, zones: dict, sorts: dict, profession
     }
 
 
-def build_entities(world: World, questie: dict, referenced: dict) -> dict:
+def build_entities(world: World, questie: dict, referenced: dict, quests: dict, cache: Path,
+                   wowhead_browser: str | None) -> dict:
     """Quest givers and recipe sources: English fallback name and one map position
-    {areaId, x, y, uiMapId} (coordinates in percent of the map)."""
+    {areaId, x, y, uiMapId} (coordinates in percent of the map). An item that starts a quest
+    also tells where it comes from, as the recipe items do: from QuestieDB, or else from
+    Wowhead. The craftsman's writs are left without: no source documents where they come from."""
     def place(entity: dict) -> list | None:
         spawn = entity.get("spawn")
         if not spawn:
@@ -1317,6 +1475,22 @@ def build_entities(world: World, questie: dict, referenced: dict) -> dict:
         area = to_int(spawn["zone"])
         ui_map = world.area_to_ui_map.get(area) or world.area_to_ui_map.get(world.top_area(area))
         return [area, round(float(spawn["x"]), 1), round(float(spawn["y"]), 1), ui_map]
+
+    starting = {row[11][1] for row in quests.values()
+                if row[11] and row[11][0] == 3 and not (len(row) > QUEST_CRAFT_INDEX and row[QUEST_CRAFT_INDEX])}
+    unknown = [i for i in sorted(starting) if not item_sources(questie, i, {})]
+    wowhead = WowheadItemSources(cache, wowhead_browser)
+    wowhead.fetch(unknown)
+    sources = {}
+    for item_id in sorted(starting):
+        source = item_sources(questie, item_id, wowhead.get(item_id))
+        if source:
+            sources[item_id] = source
+            referenced["npcs"].update(source.get("npcDrops", []) + source.get("vendors", []))
+            referenced["objects"].update(source.get("objectDrops", []))
+            referenced["items"].update(source.get("itemDrops", []))
+    log(f"items starting a quest: {len(sources)} of {len(starting)} with a source "
+        f"({sum(1 for i in unknown if wowhead.get(i))} from Wowhead)")
 
     npcs = {}
     for npc_id in sorted(referenced["npcs"]):
@@ -1332,8 +1506,31 @@ def build_entities(world: World, questie: dict, referenced: dict) -> dict:
     for item_id in sorted(referenced["items"]):
         entity = questie["items"].get(str(item_id))
         if entity:
-            items[item_id] = [entity.get("name")]
+            items[item_id] = [entity.get("name"), sources.get(item_id)]
     return {"npcs": npcs, "objects": objects, "items": items}
+
+
+def item_sources(questie: dict, item_id: int, wowhead: dict) -> dict:
+    """Where an item comes from, as the recipe items' sources: {vendors, npcDrops, objectDrops,
+    itemDrops, questRewards}, each a few ids. NPCs are kept when QuestieDB places them, lowest
+    level first; QuestieDB's sources come first, Wowhead's fill in when it has none."""
+    npcs, objects, items = questie["npcs"], questie["objects"], questie["items"]
+    entry = items.get(str(item_id)) or {}
+    source = {}
+    for key in ("vendors", "npcDrops", "objectDrops", "itemDrops", "questRewards"):
+        ids = [to_int(x) for x in entry.get(key) or wowhead.get(key) or []]
+        if key in ("vendors", "npcDrops"):
+            ids = [x for x in ids if str(x) in npcs and npcs[str(x)].get("spawn")]
+            ids.sort(key=lambda x: (to_int(npcs[str(x)].get("minLevel")), x))
+        elif key == "objectDrops":
+            ids = [x for x in ids if str(x) in objects]
+        elif key == "itemDrops":
+            ids = [x for x in ids if str(x) in items]
+        elif key == "questRewards":
+            ids = [x for x in ids if str(x) in questie["quests"]]
+        if ids:
+            source[key] = ids[:MAX_SOURCES_PER_KIND]
+    return source
 
 
 # ---------------------------------------------------------------------------
@@ -1345,9 +1542,11 @@ def main() -> int:
     parser.add_argument("--build", default=DEFAULT_BUILD, help="WoW Forever client build to read the tables of")
     parser.add_argument("--cache", type=Path, default=ROOT / ".cache", help="download cache directory")
     parser.add_argument("--questiedb", type=Path, default=None, help="existing QuestieDB checkout (cloned into the cache otherwise)")
+    parser.add_argument("--questie", type=Path, default=None,
+                        help="existing Questie checkout, for its corrections (cloned into the cache otherwise)")
     parser.add_argument("--wowhead-limit", type=int, default=None, help="read at most this many Wowhead quest titles in this run")
     parser.add_argument("--wowhead-browser", default=None,
-                        help="read Wowhead's profession pages through a running browser, at its remote debugging address")
+                        help="read Wowhead's profession and item pages through a running browser, at its remote debugging address")
     parser.add_argument("--offline", action="store_true", help="build from the cache alone, without any download")
     args = parser.parse_args()
     global OFFLINE
@@ -1355,12 +1554,14 @@ def main() -> int:
 
     cache = args.cache / args.build
     fetch_tables(cache, args.build)
-    questie = load_questie(args.questiedb or args.cache / "QuestieDB", cache)
+    questiedb = args.questiedb or args.cache / "QuestieDB"
+    questie = load_questie(questiedb, cache)
+    hidden = QuestieHidden(args.questie or args.cache / "Questie", cache, questie_lua(questiedb))
     shipped = ShippedFiles(cache, args.build)
     world = World(cache, questie, shipped)
     valid_ids = {to_int(r["ID"]) for r in read_table(cache, "QuestV2")}
 
-    quests, zones, sorts, extra = build_quests(world, questie, valid_ids)
+    quests, zones, sorts, extra = build_quests(world, questie, valid_ids, hidden.left_out())
     referenced = extra["referenced"]
     served = WowheadItems(cache)
     professions = build_professions(cache, questie, referenced, served, args.wowhead_browser)
@@ -1369,12 +1570,14 @@ def main() -> int:
     fold_crafting_orders(quests, zones, sorts)
     instances, encounters = build_instances(cache, world, extra["instances"], quests)
     collections = build_collections(cache, served)
-    entities = build_entities(world, questie, referenced)
+    entities = build_entities(world, questie, referenced, quests, cache, args.wowhead_browser)
     encounter_ids = {boss for instance in instances.values() for boss in instance["bosses"]}
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     attribution = "Quest structure from QuestieDB (GPL-3.0); identifiers from the WoW Forever client tables."
     write_lua("Quests.lua", attribution, [("Quests", quests)], args.build)
+    write_lua("Events.lua", "World events and their quests from Questie (GPL-3.0).",
+              [("Events", build_events(hidden, quests))], args.build)
     write_lua("Zones.lua", attribution, [("Zones", zones), ("QuestSorts", sorts)],
               args.build)
     write_lua("Entities.lua", "Quest givers and recipe sources from QuestieDB (GPL-3.0).",

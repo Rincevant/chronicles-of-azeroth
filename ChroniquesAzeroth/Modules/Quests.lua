@@ -31,6 +31,8 @@ end
 
 -- Other progress, such as a profession learned, changes what the character can do.
 ns:RegisterMessage("CA_PROGRESS_CHANGED", function() statsCache = {} end)
+-- A world event that starts or ends brings its quests or takes them away.
+ns:RegisterMessage("CA_EVENTS_CHANGED", function() changed() end)
 
 local MAX_SNAPSHOT_RETRIES = 3
 local snapshotRetries = 0
@@ -209,9 +211,12 @@ function Quests:SetIgnored(questID, view, ignored)
     changed()
 end
 
+-- The quests of a world event are offered only during the event; outside it, only the
+-- "show everything" switch shows them.
 function Quests:IsVisible(questID, view)
     local row = ns.Data.Quests[questID]
     if not row then return false end
+    if view.possible and not ns.Events:IsOffered(questID) then return false end
     local races = row[Q.RACES]
     if self:UsesCharacterFilter(view) then
         local profession = Quests.RequiredProfession(row)

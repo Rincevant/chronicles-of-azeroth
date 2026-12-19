@@ -38,6 +38,19 @@ function Compat.GetClientBuild()
     return string.format("%s.%s", tostring(version), tostring(build))
 end
 
+-- Returns the current time ({ year, month, day, hour, minute }) and where it comes from: the
+-- realm's when the client gives it, the computer's otherwise.
+function Compat.GetCalendarTime()
+    local realm = C_DateAndTime and C_DateAndTime.GetCurrentCalendarTime and C_DateAndTime.GetCurrentCalendarTime()
+    if realm then
+        return { year = realm.year, month = realm.month, day = realm.monthDay, hour = realm.hour,
+            minute = realm.minute }, "realm"
+    end
+    local localTime = date("*t")
+    return { year = localTime.year, month = localTime.month, day = localTime.day, hour = localTime.hour,
+        minute = localTime.min }, "local"
+end
+
 -------------------------------------------------------------------------------
 -- Quests
 -------------------------------------------------------------------------------

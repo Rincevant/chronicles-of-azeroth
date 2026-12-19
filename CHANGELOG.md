@@ -3,6 +3,31 @@
 The versions of Chronicles of Azeroth, newest first. The section of a version is used as
 the notes of its GitHub release.
 
+## 1.0.1
+
+- Quest data updated to QuestieDB 1.1.15 and the client build 1.60.1.71427: 174 new quests,
+  and many quests moved to the zone or dungeon they belong to.
+- The quests follow Questie: those it hides on Forever are gone, which leaves 5,300 quests.
+  They are the quests Forever does not have (those of the Season of Discovery, such as the
+  Duskwood Missions of Field Captain Palandar, those Forever removed or replaced, duplicates),
+  and those of content Forever has not opened yet (Molten Core, Blackwing Lair, Zul'Gurub,
+  Ahn'Qiraj, Naxxramas), which come back when a later version of the data follows Questie
+  into the next phase.
+- The quests of the world events are shown only while their event is on, as Questie shows
+  them, at the dates it uses on Forever: the same days every year, the Lunar Festival's days
+  of each year, and the Darkmoon Faire's week of every month. The switch that shows
+  everything shows them all year.
+- About 620 quests started by an item or by an object of the world (a wanted poster, a
+  book, a chest) name it as their giver, and about 260 quests their turn-in, instead of
+  nothing. For an item, the details tell where it comes from, as for the recipe items: the
+  monsters that drop it, the vendors, the chests or the quests, with a map waypoint, from
+  QuestieDB or else from Wowhead. A place inside a dungeon shows its name, without a
+  waypoint.
+- Zul'Farrak and Razorfen Kraul list their quests (12 and 6), which were shown in Tanaris
+  and the Barrens: the client names no area for their maps.
+- Grant's Shield and Silvia's Sword, two quests of the Valor family in Duskwood, are shown to
+  every Alliance character.
+
 ## 1.0 — Completionist
 
 ### Quests
