@@ -127,8 +127,8 @@ makes no network access.
   levels, prerequisites, quest givers) and the sources of recipe items. Only identifiers and
   numbers are kept, plus the quest titles of its translations and English names, used when
   the client cannot provide a text.
-- [Questie](https://github.com/Questie/Questie) (GPL-3.0): the list of the quests Forever does
-  not have, which are left out.
+- [Questie](https://github.com/Questie/Questie) (GPL-3.0): the quests it hides on Forever,
+  which are left out: those the game does not have, and those of content not opened yet.
 - The client tables of the targeted WoW Forever build, as published by
   [wago.tools](https://wago.tools): recipes, instances, encounters, collectible identifiers,
   the loading screens of the instances and the few localized strings the client API does not

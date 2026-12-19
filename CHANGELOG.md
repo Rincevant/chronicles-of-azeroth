@@ -5,10 +5,14 @@ the notes of its GitHub release.
 
 ## 1.0.1
 
-- Quest data updated to QuestieDB 1.1.15 and the client build 1.60.1.71427: 5,946 quests, 174
-  of them new, and many quests moved to the zone or dungeon they belong to.
-- The quests Forever does not have are gone: those of the Season of Discovery, such as the
-  Duskwood Missions of Field Captain Palandar, and those Forever removed or replaced.
+- Quest data updated to QuestieDB 1.1.15 and the client build 1.60.1.71427: 174 new quests,
+  and many quests moved to the zone or dungeon they belong to.
+- The quests follow Questie: those it hides on Forever are gone, which leaves 5,300 quests.
+  They are the quests Forever does not have (those of the Season of Discovery, such as the
+  Duskwood Missions of Field Captain Palandar, those Forever removed or replaced, duplicates),
+  and those of content Forever has not opened yet (Molten Core, Blackwing Lair, Zul'Gurub,
+  Ahn'Qiraj, Naxxramas), which come back when a later version of the data follows Questie
+  into the next phase.
 - Grant's Shield and Silvia's Sword, two quests of the Valor family in Duskwood, are shown to
   every Alliance character.
 

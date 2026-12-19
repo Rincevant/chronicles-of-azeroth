@@ -6,7 +6,7 @@ Three sources are combined:
   prerequisites, chains), quest givers and recipe sources. Only identifiers and numbers are kept,
   plus the quest titles of its translations and English names, used when the client cannot
   provide a text. Questie (GPL-3.0, https://github.com/Questie/Questie), the addon it feeds,
-  names the quests Forever does not have.
+  tells which quests Forever does not have, or not yet, and which belong to a world event.
 * The game client tables of the targeted WoW Forever build, as published by wago.tools:
   recipes, instances, encounters, collectible identifiers, the loading screens of the
   instances and of the other tabs, and the localized strings the client API does not expose.
@@ -16,13 +16,13 @@ Three sources are combined:
   each profession page through a browser of the user's.
 
 Usage:
-    python -I tools/build_data.py [--build 1.60.1.71427] [--cache DIR] [--questiedb DIR]
+    python -I tools/build_data.py [--build 1.60.1.71427] [--cache DIR] [--questiedb DIR] [--questie DIR]
                                   [--wowhead-limit N] [--wowhead-browser http://localhost:9222]
                                   [--offline]
 
 Downloads are cached in .cache/, which git ignores; delete it to refresh them. --offline builds
-from the cache alone: nothing is downloaded, QuestieDB is read from the dump a previous run left
-in the cache, and what the cache lacks is reported and left out.
+from the cache alone: nothing is downloaded, QuestieDB and Questie are read from the dumps a
+previous run left in the cache, and what the cache lacks is reported and left out.
 """
 
 from __future__ import annotations
@@ -49,8 +49,7 @@ DATA_DIR = ROOT / "ChroniquesAzeroth" / "Data"
 DEFAULT_BUILD = "1.60.1.71427"
 LOCALES = ("enUS", "frFR")
 QUESTIEDB_REPO = "https://github.com/Questie/QuestieDB.git"
-QUESTIE_HIDDEN_QUESTS_URL = ("https://raw.githubusercontent.com/Questie/Questie/master/"
-                             "Database/Corrections/QuestieQuestBlacklist.lua")
+QUESTIE_REPO = "https://github.com/Questie/Questie.git"
 WAGO_URL = "https://wago.tools/db2/{table}/csv?build={build}{locale}"
 WAGO_FILE_URL = "https://wago.tools/api/casc/{file}?version={build}"
 WAGO_FILE_SEARCH_URL = "https://wago.tools/api/files?search={path}&version={build}"
@@ -464,21 +463,53 @@ def load_questie(questiedb: Path, cache: Path) -> dict:
         return json.load(handle)
 
 
-def load_hidden_quests(cache: Path) -> set[int]:
-    """Quests Questie hides because Forever does not have them: those of the Season of Discovery,
-    and those Forever removed or replaced. Its other hidden quests are left alone: they are
-    duplicates, events or quests it only keeps off its map, which the game may well have."""
-    target = cache / "questie.hidden.lua"
-    if not target.exists():
-        download(QUESTIE_HIDDEN_QUESTS_URL, target)
-    hidden = set()
-    for line in target.read_text(encoding="utf-8").splitlines():
-        entry = re.match(r"\s*\[(\d+)\]\s*=\s*([^,]+),", line)
-        if entry and re.search(r"^not Questie\.IsSoD$|\bor Questie\.IsForever$", entry[2].strip()):
-            hidden.add(int(entry[1]))
-    if not hidden:
-        raise ValueError(f"{target.name} names no quest absent from Forever: its format changed")
-    return hidden
+class QuestieHidden:
+    """What Questie hides on Forever, read by running its correction files as it runs them
+    there (tools/questie_hidden.lua): the quests Forever does not have, or not in its current
+    phase, and the world events whose quests it shows only while the event is on."""
+
+    def __init__(self, questie: Path, cache: Path, lua: Path):
+        dump = cache / "questie.hidden.txt"
+        if OFFLINE:
+            if not dump.exists():
+                raise OfflineError("questie.hidden.txt is not in the cache: run once online first")
+            log("reading Questie's hidden quests from the cache")
+        else:
+            if not questie.exists():
+                log(f"cloning the corrections of Questie into {questie}")
+                subprocess.run(["git", "clone", "--depth", "1", "--filter=blob:none", "--sparse", QUESTIE_REPO,
+                                str(questie)], check=True)
+                subprocess.run(["git", "-C", str(questie), "sparse-checkout", "set", "Database/Corrections"],
+                               check=True)
+            subprocess.run([str(lua), str(ROOT / "tools" / "questie_hidden.lua"), str(questie), str(dump)], check=True)
+        self.hidden: set[int] = set()
+        self.events: dict[str, list[str] | None] = {}  # name -> [start D/M, H:M, end D/M, H:M] or None
+        self.lunar: dict[str, list[str]] = {}  # two-digit year -> dates of the Lunar Festival
+        self.event_quests: dict[int, tuple[str, list[str]]] = {}  # quest -> (event, its own dates)
+        for line in dump.read_text(encoding="utf-8").splitlines():
+            kind, *fields = line.split("\t")
+            if kind == "hidden":
+                self.hidden.add(int(fields[0]))
+            elif kind == "event":
+                self.events[fields[0]] = fields[1:] or None
+            elif kind == "lunar":
+                self.lunar[fields[0]] = fields[1:]
+            elif kind == "quest":
+                self.event_quests[int(fields[0])] = (fields[1], [f for f in fields[2:] if f])
+        if not self.hidden:
+            raise ValueError(f"{dump.name} names no hidden quest: the files of Questie changed")
+        if self.lunar:
+            self.events["Lunar Festival"] = None
+        log(f"Questie hides {len(self.hidden)} quests on Forever; world events: {', '.join(sorted(self.events))}")
+
+    def shown_during_event(self, quest_id: int) -> bool:
+        """True for a quest Questie hides outside its world event and shows during it."""
+        event = self.event_quests.get(quest_id)
+        return event is not None and event[0] in self.events
+
+    def left_out(self) -> set[int]:
+        """The quests Forever never offers: hidden, and not brought back by an event."""
+        return {q for q in self.hidden if not self.shown_during_event(q)}
 
 
 # ---------------------------------------------------------------------------
@@ -726,7 +757,7 @@ def build_quests(world: World, questie: dict, valid_ids: set[int], hidden: set[i
             skipped["absent from the client"] += 1
             continue
         if quest_id in hidden:
-            skipped["not on Forever"] += 1
+            skipped["hidden by Questie on Forever"] += 1
             continue
         if is_junk(q.get("name")):
             skipped["placeholder name"] += 1
@@ -1368,6 +1399,8 @@ def main() -> int:
     parser.add_argument("--build", default=DEFAULT_BUILD, help="WoW Forever client build to read the tables of")
     parser.add_argument("--cache", type=Path, default=ROOT / ".cache", help="download cache directory")
     parser.add_argument("--questiedb", type=Path, default=None, help="existing QuestieDB checkout (cloned into the cache otherwise)")
+    parser.add_argument("--questie", type=Path, default=None,
+                        help="existing Questie checkout, for its corrections (cloned into the cache otherwise)")
     parser.add_argument("--wowhead-limit", type=int, default=None, help="read at most this many Wowhead quest titles in this run")
     parser.add_argument("--wowhead-browser", default=None,
                         help="read Wowhead's profession pages through a running browser, at its remote debugging address")
@@ -1378,12 +1411,14 @@ def main() -> int:
 
     cache = args.cache / args.build
     fetch_tables(cache, args.build)
-    questie = load_questie(args.questiedb or args.cache / "QuestieDB", cache)
+    questiedb = args.questiedb or args.cache / "QuestieDB"
+    questie = load_questie(questiedb, cache)
+    hidden = QuestieHidden(args.questie or args.cache / "Questie", cache, questie_lua(questiedb))
     shipped = ShippedFiles(cache, args.build)
     world = World(cache, questie, shipped)
     valid_ids = {to_int(r["ID"]) for r in read_table(cache, "QuestV2")}
 
-    quests, zones, sorts, extra = build_quests(world, questie, valid_ids, load_hidden_quests(cache))
+    quests, zones, sorts, extra = build_quests(world, questie, valid_ids, hidden.left_out())
     referenced = extra["referenced"]
     served = WowheadItems(cache)
     professions = build_professions(cache, questie, referenced, served, args.wowhead_browser)

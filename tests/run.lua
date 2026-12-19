@@ -269,23 +269,23 @@ local requestQuest = C_QuestLog.RequestLoadQuestByID
 C_QuestLog.RequestLoadQuestByID = function(questID)
     C_Timer.After(0.1, function() Stub.Fire("QUEST_DATA_LOAD_RESULT", questID, false) end)
 end
-check(ns.Names.Quest(93928) == nil, "a quest title is first requested")
+check(ns.Names.Quest(96139) == nil, "a quest title is first requested")
 -- The requests of the tabs gone through before are ahead in the queue.
 Stub.Advance(15)
-local shipped = ns:GameString("quests", 93928) or ns.Data.Quests[93928][ns.Const.Quest.NAME_FALLBACK]
+local shipped = ns:GameString("quests", 96139) or ns.Data.Quests[96139][ns.Const.Quest.NAME_FALLBACK]
 check(GetLocale() == "enUS" or ns:GameString("quests", 783) == "Menace intérieure", "the %s data ships localized quest titles", GetLocale())
-check(ns.Names.Quest(93928) == shipped, "an unanswered quest title uses the shipped one (%s)", tostring(ns.Names.Quest(93928)))
+check(ns.Names.Quest(96139) == shipped, "an unanswered quest title uses the shipped one (%s)", tostring(ns.Names.Quest(96139)))
 C_QuestLog.RequestLoadQuestByID = requestQuest
 Stub.Advance(130)
-ns.Names.Quest(93928)
+ns.Names.Quest(96139)
 Stub.Advance(2)
-check(ns.Names.Quest(93928) == "Quest 93928", "an unanswered quest title is asked again later")
+check(ns.Names.Quest(96139) == "Quest 96139", "an unanswered quest title is asked again later")
 
 -- Ignored quests: out of the counts of the view; a character follows the account unless it
 -- made its own choice.
 local characterView = ns.MainFrame:View()
 local accountView = { tracking = "account", faction = characterView.faction, possible = true, key = "test:account" }
-local welcome = 5805
+local welcome = 2158
 local elwynnZone = findGroup("ek", 12)
 local function total(view)
     return ns.Quests:Summary("test:ignore:" .. tostring(ns.Quests:Revision()) .. view.key, elwynnZone.chains, view).total
