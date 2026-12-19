@@ -19,7 +19,10 @@ the notes of its GitHub release.
   everything shows them all year.
 - About 620 quests started by an item or by an object of the world (a wanted poster, a
   book, a chest) name it as their giver, and about 260 quests their turn-in, instead of
-  nothing.
+  nothing. For an item, the details tell where it comes from, as for the recipe items: the
+  monsters that drop it, the vendors, the chests or the quests, with a map waypoint, from
+  QuestieDB or else from Wowhead. A place inside a dungeon shows its name, without a
+  waypoint.
 - Grant's Shield and Silvia's Sword, two quests of the Valor family in Duskwood, are shown to
   every Alliance character.
 

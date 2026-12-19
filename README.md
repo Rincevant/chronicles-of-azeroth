@@ -18,7 +18,9 @@
 
 - **Quests**: zones grouped by continent, with their completion; quests grouped into chains
   that unfold; for each quest its status, level, prerequisites, follow-ups, giver and turn-in
-  NPC (with a map waypoint), experience and reputation rewards. A quest is shown locked, with
+  NPC (with a map waypoint), experience and reputation rewards. A quest started by an item or
+  an object of the world names it, and for an item, where it comes from: the monsters that
+  drop it, the vendors, the chests or the quests. A quest is shown locked, with
   the reason, while the character's level, its prerequisites or the rank of the profession it
   needs fall short. Every zone and quest category has its artwork, built from screenshots
   of the game.
@@ -39,8 +41,8 @@
 - **World events**: the quests of a world event (Winter Veil, the Lunar Festival, the
   Darkmoon Faire...) are shown only while the event is on, at the dates Questie uses on
   Forever, read in the realm's time; the switch shows them all year.
-- **Ignored quests**: a quest that cannot or need not be done (a missed event) can be ignored from its details, which takes it out of the counts. The
-  account view sets the account's choice; a character follows it unless it made its own.
+- **Ignored quests**: a quest that cannot or need not be done (a missed event) can be
+  ignored from its details, which takes it out of the counts. The account view sets the account's choice; a character follows it unless it made its own.
 - **Repeatable quests** (repeatable, daily, weekly) never count in the totals. The server
   does not remember them, so the addon does: one turned in stays done, and one done before
   can be marked done from its details.
@@ -126,7 +128,8 @@ sources, which are only read at build time: in game, the addon reads no other ad
 makes no network access.
 
 - [QuestieDB](https://github.com/Questie/QuestieDB) (GPL-3.0): the quest structure (zones,
-  levels, prerequisites, quest givers) and the sources of recipe items. Only identifiers and
+  levels, prerequisites, quest givers) and the sources of recipe items and of the items that
+  start quests. Only identifiers and
   numbers are kept, plus the quest titles of its translations and English names, used when
   the client cannot provide a text.
 - [Questie](https://github.com/Questie/Questie) (GPL-3.0): the quests it hides on Forever,
@@ -137,13 +140,14 @@ makes no network access.
   the loading screens of the instances and the few localized strings the client API does not
   expose.
 - [Wowhead Forever](https://www.wowhead.com/forever): the localized quest titles QuestieDB
-  lacks, read from its quest tooltips one request every 10 to 15 seconds, and the rank a
-  recipe is learned at when no client table gives it. The profession pages answer browsers
-  only: `--wowhead-browser http://localhost:9222` reads them through a Chromium browser of
-  your own started with `--remote-debugging-port=9222`.
+  lacks, read from its quest tooltips one request every 10 to 15 seconds, the source of an
+  item that starts a quest when QuestieDB has none, and the rank a recipe is learned at when
+  no client table gives it. The profession and item pages answer browsers only:
+  `--wowhead-browser http://localhost:9222` reads them through a Chromium browser of your own
+  started with `--remote-debugging-port=9222`.
 
 ```sh
-python -I tools/build_data.py --build 1.60.1.70888
+python -I tools/build_data.py --build 1.60.1.71427 --wowhead-browser http://localhost:9222
 python -I tools/build_data.py --offline     # from the cache alone, without any download
 ```
 

@@ -13,7 +13,8 @@ Three sources are combined:
 * Wowhead (https://www.wowhead.com/forever): the localized quest titles the QuestieDB
   translations lack, read from the JSON of its quest tooltips, and the rank each recipe is
   learned at when no client table gives it (trainers' recipes), read from the recipe list of
-  each profession page through a browser of the user's.
+  each profession page through a browser of the user's, as is where an item that starts a
+  quest comes from, when QuestieDB does not say, from the item's page.
 
 Usage:
     python -I tools/build_data.py [--build 1.60.1.71427] [--cache DIR] [--questiedb DIR] [--questie DIR]
@@ -428,6 +429,62 @@ class WowheadItems:
         names = self.known.get(str(item))
         name = names and names.get(locale)
         return name.replace("\u2019", "'") if name else None
+
+
+class WowheadItemSources:
+    """Where an item that starts a quest comes from, when QuestieDB does not say: the lists of
+    its Wowhead page (dropped by, sold by, contained in an object or another item, reward of a
+    quest). Those pages answer browsers only: a browser of the user's, started with a remote
+    debugging port, reads them at `browser_url`, one page at a time with a pause between two.
+    Answers, empty ones included, are cached in wowhead.sources.json; without a browser, only
+    the cache is used. The reading stops at the first page without its lists."""
+
+    PAGE_URL = "https://www.wowhead.com/forever/item={item}"
+    # Lists of the page, by the key of the source in the generated data.
+    LISTS = {"npcDrops": "dropped-by", "vendors": "sold-by", "objectDrops": "contained-in-object",
+             "itemDrops": "contained-in-item", "questRewards": "reward-from-q"}
+
+    def __init__(self, cache: Path, browser_url: str | None = None):
+        self.browser_url = browser_url
+        self.path = cache / "wowhead.sources.json"
+        self.known = json.loads(self.path.read_text(encoding="utf-8")) if self.path.exists() else {}
+
+    def fetch(self, item_ids) -> None:
+        missing = sorted(i for i in set(item_ids) if str(i) not in self.known)
+        if not missing:
+            return
+        if OFFLINE or not self.browser_url:
+            log(f"Wowhead item sources: {len(missing)} items not read (offline or no --wowhead-browser)")
+            return
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            log("WARNING: Playwright is not installed: item sources not read on Wowhead")
+            return
+        log(f"reading the sources of {len(missing)} items on Wowhead")
+        with sync_playwright() as playwright:
+            context = playwright.chromium.connect_over_cdp(self.browser_url).contexts[0]
+            page = context.new_page()
+            try:
+                for index, item in enumerate(missing):
+                    if index:
+                        time.sleep(random.uniform(WowheadTitles.MIN_DELAY_SECONDS, WowheadTitles.MAX_DELAY_SECONDS))
+                    try:
+                        page.goto(self.PAGE_URL.format(item=item), wait_until="domcontentloaded", timeout=45000)
+                        page.wait_for_function("() => window.g_listviews", timeout=30000)
+                        lists = page.evaluate("""() => Object.fromEntries(Object.entries(window.g_listviews)
+                            .map(([key, list]) => [key, (list.data || []).map(entry => entry.id)]))""")
+                    except Exception as error:  # a page without its lists: Wowhead turns the reader away
+                        log(f"WARNING: Wowhead item {item} gave no page ({error.__class__.__name__}); stopped")
+                        break
+                    self.known[str(item)] = {key: lists[name] for key, name in self.LISTS.items() if lists.get(name)}
+                    self.path.write_text(json.dumps(self.known, indent=0, sort_keys=True), encoding="utf-8")
+            finally:
+                page.close()
+        log(f"Wowhead item sources: {sum(1 for i in missing if self.known.get(str(i)))} of {len(missing)} found")
+
+    def get(self, item_id: int) -> dict:
+        return self.known.get(str(item_id)) or {}
 
 
 def read_table(cache: Path, table: str, locale: str | None = None) -> list[dict[str, str]]:
@@ -1396,9 +1453,12 @@ def build_strings(cache: Path, locale: str, zones: dict, sorts: dict, profession
     }
 
 
-def build_entities(world: World, questie: dict, referenced: dict) -> dict:
+def build_entities(world: World, questie: dict, referenced: dict, quests: dict, cache: Path,
+                   wowhead_browser: str | None) -> dict:
     """Quest givers and recipe sources: English fallback name and one map position
-    {areaId, x, y, uiMapId} (coordinates in percent of the map)."""
+    {areaId, x, y, uiMapId} (coordinates in percent of the map). An item that starts a quest
+    also tells where it comes from, as the recipe items do: from QuestieDB, or else from
+    Wowhead. The craftsman's writs are left without: no source documents where they come from."""
     def place(entity: dict) -> list | None:
         spawn = entity.get("spawn")
         if not spawn:
@@ -1406,6 +1466,22 @@ def build_entities(world: World, questie: dict, referenced: dict) -> dict:
         area = to_int(spawn["zone"])
         ui_map = world.area_to_ui_map.get(area) or world.area_to_ui_map.get(world.top_area(area))
         return [area, round(float(spawn["x"]), 1), round(float(spawn["y"]), 1), ui_map]
+
+    starting = {row[11][1] for row in quests.values()
+                if row[11] and row[11][0] == 3 and not (len(row) > QUEST_CRAFT_INDEX and row[QUEST_CRAFT_INDEX])}
+    unknown = [i for i in sorted(starting) if not item_sources(questie, i, {})]
+    wowhead = WowheadItemSources(cache, wowhead_browser)
+    wowhead.fetch(unknown)
+    sources = {}
+    for item_id in sorted(starting):
+        source = item_sources(questie, item_id, wowhead.get(item_id))
+        if source:
+            sources[item_id] = source
+            referenced["npcs"].update(source.get("npcDrops", []) + source.get("vendors", []))
+            referenced["objects"].update(source.get("objectDrops", []))
+            referenced["items"].update(source.get("itemDrops", []))
+    log(f"items starting a quest: {len(sources)} of {len(starting)} with a source "
+        f"({sum(1 for i in unknown if wowhead.get(i))} from Wowhead)")
 
     npcs = {}
     for npc_id in sorted(referenced["npcs"]):
@@ -1421,8 +1497,31 @@ def build_entities(world: World, questie: dict, referenced: dict) -> dict:
     for item_id in sorted(referenced["items"]):
         entity = questie["items"].get(str(item_id))
         if entity:
-            items[item_id] = [entity.get("name")]
+            items[item_id] = [entity.get("name"), sources.get(item_id)]
     return {"npcs": npcs, "objects": objects, "items": items}
+
+
+def item_sources(questie: dict, item_id: int, wowhead: dict) -> dict:
+    """Where an item comes from, as the recipe items' sources: {vendors, npcDrops, objectDrops,
+    itemDrops, questRewards}, each a few ids. NPCs are kept when QuestieDB places them, lowest
+    level first; QuestieDB's sources come first, Wowhead's fill in when it has none."""
+    npcs, objects, items = questie["npcs"], questie["objects"], questie["items"]
+    entry = items.get(str(item_id)) or {}
+    source = {}
+    for key in ("vendors", "npcDrops", "objectDrops", "itemDrops", "questRewards"):
+        ids = [to_int(x) for x in entry.get(key) or wowhead.get(key) or []]
+        if key in ("vendors", "npcDrops"):
+            ids = [x for x in ids if str(x) in npcs and npcs[str(x)].get("spawn")]
+            ids.sort(key=lambda x: (to_int(npcs[str(x)].get("minLevel")), x))
+        elif key == "objectDrops":
+            ids = [x for x in ids if str(x) in objects]
+        elif key == "itemDrops":
+            ids = [x for x in ids if str(x) in items]
+        elif key == "questRewards":
+            ids = [x for x in ids if str(x) in questie["quests"]]
+        if ids:
+            source[key] = ids[:MAX_SOURCES_PER_KIND]
+    return source
 
 
 # ---------------------------------------------------------------------------
@@ -1438,7 +1537,7 @@ def main() -> int:
                         help="existing Questie checkout, for its corrections (cloned into the cache otherwise)")
     parser.add_argument("--wowhead-limit", type=int, default=None, help="read at most this many Wowhead quest titles in this run")
     parser.add_argument("--wowhead-browser", default=None,
-                        help="read Wowhead's profession pages through a running browser, at its remote debugging address")
+                        help="read Wowhead's profession and item pages through a running browser, at its remote debugging address")
     parser.add_argument("--offline", action="store_true", help="build from the cache alone, without any download")
     args = parser.parse_args()
     global OFFLINE
@@ -1462,7 +1561,7 @@ def main() -> int:
     fold_crafting_orders(quests, zones, sorts)
     instances, encounters = build_instances(cache, world, extra["instances"], quests)
     collections = build_collections(cache, served)
-    entities = build_entities(world, questie, referenced)
+    entities = build_entities(world, questie, referenced, quests, cache, args.wowhead_browser)
     encounter_ids = {boss for instance in instances.values() for boss in instance["bosses"]}
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)

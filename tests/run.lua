@@ -416,6 +416,19 @@ check(#questsView.details.widgets.line > 0, "quest details are drawn")
 for _, button in ipairs(questsView.details.widgets.button or {}) do
     if button:IsShown() then button:Click() end
 end
+-- A quest started by an item tells where the item comes from.
+do
+    local function shownText(panel)
+        local texts = {}
+        for _, line in ipairs(panel.widgets.line or {}) do
+            if line:IsShown() then texts[#texts + 1] = line:GetText() or "" end
+        end
+        return table.concat(texts, "\n")
+    end
+    ns.QuestWidgets.ShowDetails(questsView.details, 2198, ns.Quests:CurrentView())
+    check(shownText(questsView.details):find(ns.L.ITEM_SOURCE_DROP, 1, true) ~= nil,
+        "the details of a quest started by an item tell who drops the item")
+end
 
 -- Tracking modes and faction switch; the character filter only applies to the character.
 frame.tracking:Click()

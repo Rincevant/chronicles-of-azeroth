@@ -134,26 +134,9 @@ end
 -- Recipe details
 -------------------------------------------------------------------------------
 
-local function npcText(npcID)
-    local name = ns.Names.Npc(npcID) or ("#" .. npcID)
-    local row = ns.Data.Npcs[npcID]
-    local place = row and row[2]
-    if place then
-        return string.format("%s %s", name, Theme.Colorize(string.format("(%s)", ns.Names.Area(place[1]) or "?"), C.textDim)), place
-    end
-    return name, nil
-end
-
-local function waypointButton(panel, place, label)
-    if not (place and place[4]) then return end
-    panel:Button(L.SHOW_ON_MAP, function()
-        if ns.Compat.SetWaypoint(place[4], place[2], place[3]) then
-            print(string.format("|cffffd200%s|r: %s", L.ADDON_TITLE, string.format(L.WAYPOINT_SET, label)))
-        else
-            print(string.format("|cffffd200%s|r: %s", L.ADDON_TITLE, L.WAYPOINT_UNAVAILABLE))
-        end
-    end)
-end
+local SOURCE_LABELS = {
+    vendor = L.SOURCE_VENDOR, drop = L.SOURCE_DROP, object = L.SOURCE_OBJECT, quest = L.SOURCE_QUEST,
+}
 
 function View:ShowRecipe(recipe)
     local panel = self.details
@@ -205,28 +188,7 @@ function View:ShowRecipe(recipe)
         local recipeItem = source.item
         panel:IconLine(ns.Names.ItemIcon(recipeItem), ns.Names.Item(recipeItem) or L.LOADING, nil, C.gold, nil,
             function(tooltip) tooltip:SetHyperlink("item:" .. recipeItem) end)
-        local any = false
-        for _, npcID in ipairs(source.vendors or {}) do
-            local text, place = npcText(npcID)
-            panel:Line(string.format("%s %s", Theme.Colorize(L.SOURCE_VENDOR, C.goldDim), text), C.text, 12, nil, 8)
-            waypointButton(panel, place, ns.Names.Npc(npcID) or "")
-            any = true
-        end
-        for _, npcID in ipairs(source.npcDrops or {}) do
-            local text, place = npcText(npcID)
-            panel:Line(string.format("%s %s", Theme.Colorize(L.SOURCE_DROP, C.goldDim), text), C.text, 12, nil, 8)
-            waypointButton(panel, place, ns.Names.Npc(npcID) or "")
-            any = true
-        end
-        for _, objectID in ipairs(source.objectDrops or {}) do
-            panel:Line(string.format("%s %s", Theme.Colorize(L.SOURCE_OBJECT, C.goldDim),
-                ns.Names.Object(objectID) or ("#" .. objectID)), C.text, 12, nil, 8)
-            any = true
-        end
-        for _, questID in ipairs(source.questRewards or {}) do
-            ns.QuestWidgets.QuestLink(panel, L.SOURCE_QUEST, questID, 8)
-            any = true
-        end
+        local any = ns.QuestWidgets.SourceLines(panel, source, SOURCE_LABELS, 8)
         if not any then panel:Line(L.SOURCE_UNKNOWN, C.textDim, 11, nil, 8) end
     end
     panel:Finish()

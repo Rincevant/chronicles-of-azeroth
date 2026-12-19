@@ -293,7 +293,8 @@ local function statusText(status, reason)
     return L["STATUS_" .. status:upper()]
 end
 
--- Location of a giver: uiMapID, x, y, area name — or nil.
+-- Location of a giver: uiMapID, x, y, area name — or nil. A place inside an instance has no
+-- coordinates (-1): only its area is known, and no waypoint can be set there.
 local function locate(entity)
     if not entity then return nil end
     local row
@@ -301,16 +302,21 @@ local function locate(entity)
     elseif entity[1] == Entity.OBJECT then row = ns.Data.Objects[entity[2]] end
     local place = row and row[2]
     if not place then return nil end
+    if place[2] < 0 then return nil, nil, nil, ns.Names.Area(place[1]) end
     return place[4], place[2], place[3], ns.Names.Area(place[1])
 end
 
-local function entityLine(panel, label, entity)
+local function entityLine(panel, label, entity, indent)
     local name = ns.Names.Entity(entity)
     if not name then return end
     local uiMap, x, y, areaName = locate(entity)
     local text = string.format("%s %s", Theme.Colorize(label, C.goldDim), name)
-    if areaName then text = text .. Theme.Colorize(string.format(" (%s %.0f, %.0f)", areaName, x, y), C.textDim) end
-    panel:Line(text)
+    if x then
+        text = text .. Theme.Colorize(string.format(" (%s %.0f, %.0f)", areaName, x, y), C.textDim)
+    elseif areaName then
+        text = text .. Theme.Colorize(string.format(" (%s)", areaName), C.textDim)
+    end
+    panel:Line(text, nil, indent and 12 or nil, nil, indent)
     if uiMap then
         panel:Button(L.SHOW_ON_MAP, function()
             if ns.Compat.SetWaypoint(uiMap, x, y) then
@@ -323,6 +329,39 @@ local function entityLine(panel, label, entity)
         end)
     end
 end
+
+-- Where an item comes from, one line per source with its place and a map button: the NPCs
+-- that drop or sell it, the objects and items that hold it, the quests that reward it.
+-- `labels` names each kind of source; returns whether any source was shown.
+function QuestWidgets.SourceLines(panel, source, labels, indent)
+    local any = false
+    for _, npcID in ipairs(source.vendors or {}) do
+        entityLine(panel, labels.vendor, { Entity.NPC, npcID }, indent)
+        any = true
+    end
+    for _, npcID in ipairs(source.npcDrops or {}) do
+        entityLine(panel, labels.drop, { Entity.NPC, npcID }, indent)
+        any = true
+    end
+    for _, objectID in ipairs(source.objectDrops or {}) do
+        entityLine(panel, labels.object, { Entity.OBJECT, objectID }, indent)
+        any = true
+    end
+    for _, itemID in ipairs(source.itemDrops or {}) do
+        entityLine(panel, labels.item, { Entity.ITEM, itemID }, indent)
+        any = true
+    end
+    for _, questID in ipairs(source.questRewards or {}) do
+        QuestWidgets.QuestLink(panel, labels.quest, questID, indent)
+        any = true
+    end
+    return any
+end
+
+local ITEM_SOURCE_LABELS = {
+    vendor = L.ITEM_SOURCE_VENDOR, drop = L.ITEM_SOURCE_DROP, object = L.ITEM_SOURCE_OBJECT,
+    item = L.ITEM_SOURCE_ITEM, quest = L.ITEM_SOURCE_QUEST,
+}
 
 -- Fills a detail panel with everything known about a quest; `note`, when given, is shown
 -- under its status.
@@ -396,6 +435,14 @@ function QuestWidgets.ShowDetails(panel, questID, view, note)
 
     panel:Space(4)
     entityLine(panel, L.GIVER, quest[Q.GIVER])
+    -- A quest started by an item: where the item comes from.
+    local giver = quest[Q.GIVER]
+    if giver and giver[1] == Entity.ITEM and not quest[Q.CRAFT] then
+        local row = ns.Data.Items[giver[2]]
+        if not (row and row[2] and QuestWidgets.SourceLines(panel, row[2], ITEM_SOURCE_LABELS, 8)) then
+            panel:Line(L.ITEM_SOURCE_UNKNOWN, C.textDim, 11, nil, 8)
+        end
+    end
     if quest[Q.ENDER] and not (quest[Q.GIVER] and quest[Q.ENDER][1] == quest[Q.GIVER][1] and quest[Q.ENDER][2] == quest[Q.GIVER][2]) then
         entityLine(panel, L.ENDER, quest[Q.ENDER])
     end
