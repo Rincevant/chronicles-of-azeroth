@@ -512,6 +512,37 @@ class QuestieHidden:
         return {q for q in self.hidden if not self.shown_during_event(q)}
 
 
+def event_dates(fields: list[str]) -> list[int]:
+    """[start day, month, hour, minute, end day, month, hour, minute] from Questie's
+    "D/M", "H:M", "D/M", "H:M"."""
+    values = []
+    for date, clock in ((fields[0], fields[1]), (fields[2], fields[3])):
+        values += [int(x) for x in date.split("/")] + [int(x) for x in clock.split(":")]
+    return values
+
+
+def build_events(hidden: QuestieHidden, quests: dict) -> dict:
+    """The world events of Forever and the quests shown only while their event is on: the dates
+    of every year, the Lunar Festival's of each year, and the events that come back every month
+    (the Darkmoon Faire), whose dates the addon works out."""
+    dates, monthly = {}, {}
+    for name, fields in hidden.events.items():
+        if fields:
+            dates[name] = event_dates(fields)
+        elif name != "Lunar Festival":
+            monthly[name] = True
+    lunar = {int(year): event_dates(fields) for year, fields in hidden.lunar.items()}
+    event_quests = {}
+    for quest_id in sorted(quests):
+        if quest_id in hidden.hidden and hidden.shown_during_event(quest_id):
+            name, own = hidden.event_quests[quest_id]
+            # A quest of an event may have its own days within the event, every hour of them.
+            event_quests[quest_id] = name if not own else [name, *event_dates(
+                [own[0], own[2] if len(own) > 2 else "0:00", own[1], own[3] if len(own) > 3 else "23:59"])]
+    log(f"world events: {len(event_quests)} quests shown only during their event")
+    return {"dates": dates, "lunar": lunar, "monthly": monthly, "quests": event_quests}
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -1433,6 +1464,8 @@ def main() -> int:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     attribution = "Quest structure from QuestieDB (GPL-3.0); identifiers from the WoW Forever client tables."
     write_lua("Quests.lua", attribution, [("Quests", quests)], args.build)
+    write_lua("Events.lua", "World events and their quests from Questie (GPL-3.0).",
+              [("Events", build_events(hidden, quests))], args.build)
     write_lua("Zones.lua", attribution, [("Zones", zones), ("QuestSorts", sorts)],
               args.build)
     write_lua("Entities.lua", "Quest givers and recipe sources from QuestieDB (GPL-3.0).",

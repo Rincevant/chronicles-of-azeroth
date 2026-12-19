@@ -13,6 +13,10 @@ the notes of its GitHub release.
   and those of content Forever has not opened yet (Molten Core, Blackwing Lair, Zul'Gurub,
   Ahn'Qiraj, Naxxramas), which come back when a later version of the data follows Questie
   into the next phase.
+- The quests of the world events are shown only while their event is on, as Questie shows
+  them, at the dates it uses on Forever: the same days every year, the Lunar Festival's days
+  of each year, and the Darkmoon Faire's week of every month. The switch that shows
+  everything shows them all year.
 - Grant's Shield and Silvia's Sword, two quests of the Valor family in Duskwood, are shown to
   every Alliance character.
 

@@ -70,7 +70,10 @@ The files of `ChroniquesAzeroth/Data/` are produced by `python -I tools/build_da
 never edited by hand: a correction belongs in the generator, or upstream in QuestieDB. The
 generator reads QuestieDB through `tools/questie_dump.lua`, which needs PUC Lua 5.1 (LuaJIT
 rejects the size of QuestieDB's tables), and the client tables of the build given by `--build`;
-`--offline` rebuilds from the cache alone. The quest row layout and flags are shared between
+`--offline` rebuilds from the cache alone. The quests follow Questie: those it hides on Forever
+are left out, and those of a world event are shown only during the event; both are read by
+running the correction files of Questie as on Forever, through `tools/questie_hidden.lua`.
+The quest row layout and flags are shared between
 `tools/build_data.py` and `Core/Constants.lua`, which change together. `ChroniquesAzeroth/Assets/`
 holds the TGA artwork, rebuilt by `tools/import_zone_art.py`; an artwork added since the original
 manifest is listed in `tools/zone_art.csv` with its source and the band of the image that shows

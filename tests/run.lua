@@ -310,6 +310,47 @@ check(not ignored and source == "character", "a character keeps its own choice w
 ns.Database:Character().ignored[welcome] = nil
 Stub.Advance(1)
 
+-- World events: their quests are shown only while the event is on, at the dates Questie gives.
+do
+    local function on(year, month, day, hour, minute)
+        return ns.Events.ActiveAt({ year = year, month = month, day = day, hour = hour or 12, minute = minute or 0 })
+    end
+    check(on(2026, 12, 20)["Winter Veil"] and not on(2026, 12, 10)["Winter Veil"], "Winter Veil is on at its dates")
+    check(on(2027, 1, 1)["Winter Veil"] and not on(2027, 1, 2, 6, 1)["Winter Veil"],
+        "an event over the new year ends on its last day, at its hour")
+    check(on(2026, 2, 20)["Lunar Festival"] and not on(2025, 2, 20)["Lunar Festival"],
+        "the Lunar Festival follows its dates of each year")
+    -- December 2026 begins on a Tuesday: the faire runs from Monday the 7th, 4:00, for a week.
+    check(not on(2026, 12, 7, 3, 59)["Darkmoon Faire"] and on(2026, 12, 7, 4, 0)["Darkmoon Faire"]
+        and on(2026, 12, 13)["Darkmoon Faire"] and not on(2026, 12, 14, 4, 0)["Darkmoon Faire"],
+        "the Darkmoon Faire comes back on the Monday after the first full weekend of the month")
+
+    local getTime = ns.Compat.GetCalendarTime
+    local function at(month, day)
+        ns.Compat.GetCalendarTime = function()
+            return { year = 2026, month = month, day = day, hour = 12, minute = 0 }, "test"
+        end
+        ns.Events:Check()
+        Stub.Advance(1)
+    end
+    local possibleView = { tracking = "account", faction = characterView.faction, possible = true, key = "test:events" }
+    local allView = { tracking = "account", faction = characterView.faction, possible = false, key = "test:events:all" }
+    local veil
+    for questID, event in pairs(ns.Data.Events.quests) do
+        if event == "Winter Veil" and ns.Quests:IsVisible(questID, allView) then veil = questID break end
+    end
+    at(7, 1)
+    check(veil and not ns.Quests:IsVisible(veil, possibleView), "a quest of an event is hidden outside the event")
+    check(veil and ns.Quests:IsVisible(veil, allView), "showing everything shows the quests of the events off")
+    local revision = ns.Quests:Revision()
+    at(12, 20)
+    check(ns.Quests:IsVisible(veil, possibleView) and ns.Quests:Revision() > revision,
+        "the start of an event brings its quests back and refreshes the progress")
+    ns.Compat.GetCalendarTime = getTime
+    ns.Events:Check()
+    Stub.Advance(1)
+end
+
 -- Every tab has content
 local expectations = {
     professions = "recipes", dungeons = "entries", raids = "entries",

@@ -36,8 +36,10 @@
 - **Within reach**: the character view keeps only what the character can do (its race, its
   class and the professions it has learned), with the counts to match; a switch shows
   everything.
-- **Ignored quests**: a quest that cannot or need not be done (a Collector's Edition gift, a
-  missed event) can be ignored from its details, which takes it out of the counts. The
+- **World events**: the quests of a world event (Winter Veil, the Lunar Festival, the
+  Darkmoon Faire...) are shown only while the event is on, at the dates Questie uses on
+  Forever, read in the realm's time; the switch shows them all year.
+- **Ignored quests**: a quest that cannot or need not be done (a missed event) can be ignored from its details, which takes it out of the counts. The
   account view sets the account's choice; a character follows it unless it made its own.
 - **Repeatable quests** (repeatable, daily, weekly) never count in the totals. The server
   does not remember them, so the addon does: one turned in stays done, and one done before
@@ -128,7 +130,8 @@ makes no network access.
   numbers are kept, plus the quest titles of its translations and English names, used when
   the client cannot provide a text.
 - [Questie](https://github.com/Questie/Questie) (GPL-3.0): the quests it hides on Forever,
-  which are left out: those the game does not have, and those of content not opened yet.
+  which are left out: those the game does not have, and those of content not opened yet; and
+  the world events, with their dates and their quests.
 - The client tables of the targeted WoW Forever build, as published by
   [wago.tools](https://wago.tools): recipes, instances, encounters, collectible identifiers,
   the loading screens of the instances and the few localized strings the client API does not

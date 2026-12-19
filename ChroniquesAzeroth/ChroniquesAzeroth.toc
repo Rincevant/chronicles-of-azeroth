@@ -24,6 +24,7 @@ Locales\frFR.lua
 Data\Constants.lua
 Data\Quests.lua
 Data\Zones.lua
+Data\Events.lua
 Data\Entities.lua
 Data\Professions.lua
 Data\Instances.lua
@@ -37,6 +38,7 @@ Core\Player.lua
 Core\Names.lua
 Core\Diagnostics.lua
 
+Modules\Events.lua
 Modules\Quests.lua
 Modules\Professions.lua
 Modules\Instances.lua
