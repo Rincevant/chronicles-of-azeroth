@@ -757,10 +757,14 @@ def quest_flags(q: dict) -> int:
 
 
 def first_of(entries, index: int) -> int | None:
-    """startedBy/finishedBy hold {npcs, objects, items}; returns the first id of one kind."""
-    if not isinstance(entries, list) or len(entries) <= index:
+    """startedBy/finishedBy hold {npcs, objects, items}; returns the first id of one kind. The
+    dump writes the list as an object keyed by position ("3") when its first kinds are empty."""
+    if isinstance(entries, dict):
+        group = entries.get(str(index + 1))
+    elif isinstance(entries, list) and len(entries) > index:
+        group = entries[index]
+    else:
         return None
-    group = entries[index]
     if isinstance(group, list) and group:
         return to_int(group[0])
     return None

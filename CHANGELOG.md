@@ -17,6 +17,9 @@ the notes of its GitHub release.
   them, at the dates it uses on Forever: the same days every year, the Lunar Festival's days
   of each year, and the Darkmoon Faire's week of every month. The switch that shows
   everything shows them all year.
+- About 620 quests started by an item or by an object of the world (a wanted poster, a
+  book, a chest) name it as their giver, and about 260 quests their turn-in, instead of
+  nothing.
 - Grant's Shield and Silvia's Sword, two quests of the Valor family in Duskwood, are shown to
   every Alliance character.
 

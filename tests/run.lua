@@ -310,6 +310,12 @@ check(not ignored and source == "character", "a character keeps its own choice w
 ns.Database:Character().ignored[welcome] = nil
 Stub.Advance(1)
 
+-- A quest started by an item or by an object of the world names it as its giver.
+check(ns.Data.Quests[2198][ns.Const.Quest.GIVER][1] == ns.Const.Entity.ITEM and ns.Data.Items[ns.Data.Quests[2198][ns.Const.Quest.GIVER][2]],
+    "a quest started by an item names the item")
+check(ns.Data.Quests[2204][ns.Const.Quest.GIVER][1] == ns.Const.Entity.OBJECT and ns.Data.Objects[ns.Data.Quests[2204][ns.Const.Quest.GIVER][2]],
+    "a quest started by an object of the world names the object")
+
 -- World events: their quests are shown only while the event is on, at the dates Questie gives.
 do
     local function on(year, month, day, hour, minute)
