@@ -692,10 +692,19 @@ class World:
         self.sub_to_parent = {to_int(k): to_int(v) for k, v in questie["subZoneToParent"].items()}
         self.area_to_ui_map = {to_int(k): to_int(v) for k, v in questie["areaToUiMap"].items()}
         # Instance maps own an area; QuestieDB lists alternative areas used by dungeon quests.
+        # A map that names no area (Zul'Farrak, Razorfen Kraul on Forever) owns the top-level
+        # area of its own that bears its name.
         self.area_to_instance = {}
+        self.instance_area = {}
+        named = {(to_int(r["ContinentID"]), r["AreaName_lang"]): area for area, r in self.areas.items()
+                 if not to_int(r["ParentAreaID"])}
         for map_id, row in self.maps.items():
-            if to_int(row["InstanceType"]) in (INSTANCE_DUNGEON, INSTANCE_RAID) and to_int(row["AreaTableID"]):
-                self.area_to_instance[to_int(row["AreaTableID"])] = map_id
+            if to_int(row["InstanceType"]) not in (INSTANCE_DUNGEON, INSTANCE_RAID):
+                continue
+            area = to_int(row["AreaTableID"]) or named.get((map_id, row["MapName_lang"]))
+            if area:
+                self.area_to_instance[area] = map_id
+                self.instance_area[map_id] = area
         for area, alternatives in questie.get("dungeonAreas", {}).items():
             instance = self.area_to_instance.get(to_int(area))
             if instance:
@@ -1325,7 +1334,7 @@ def build_instances(cache: Path, world: World, instance_quests: dict[int, list[i
         levels = [quests[q][2] for q in quest_ids if q in quests and quests[q][2] > 0]
         instances[map_id] = {
             "kind": kind,
-            "area": to_int(row["AreaTableID"]),
+            "area": world.instance_area.get(map_id, 0),
             "players": to_int(row.get("MaxPlayers")),
             **instance_art(world, map_id),
             "bosses": [e["id"] for e in bosses],

@@ -23,6 +23,8 @@ the notes of its GitHub release.
   monsters that drop it, the vendors, the chests or the quests, with a map waypoint, from
   QuestieDB or else from Wowhead. A place inside a dungeon shows its name, without a
   waypoint.
+- Zul'Farrak and Razorfen Kraul list their quests (12 and 6), which were shown in Tanaris
+  and the Barrens: the client names no area for their maps.
 - Grant's Shield and Silvia's Sword, two quests of the Valor family in Duskwood, are shown to
   every Alliance character.
 

@@ -310,6 +310,15 @@ check(not ignored and source == "character", "a character keeps its own choice w
 ns.Database:Character().ignored[welcome] = nil
 Stub.Advance(1)
 
+-- A dungeon whose map names no area of the client (Zul'Farrak) still holds its quests.
+do
+    local found = false
+    for _, chain in ipairs(ns.Data.Instances[209].chains) do
+        for _, questID in ipairs(chain) do found = found or questID == 2770 end
+    end
+    check(found, "Gahz'rilla is listed in Zul'Farrak, whose map names no area")
+end
+
 -- A quest started by an item or by an object of the world names it as its giver.
 check(ns.Data.Quests[2198][ns.Const.Quest.GIVER][1] == ns.Const.Entity.ITEM and ns.Data.Items[ns.Data.Quests[2198][ns.Const.Quest.GIVER][2]],
     "a quest started by an item names the item")
